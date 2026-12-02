@@ -154,6 +154,14 @@ button.cell:hover{background:color-mix(in srgb,var(--c) 18%,var(--panel))}
 .cell small{display:block;color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cell.off{border-left-color:var(--line);background:var(--bg);color:var(--mute)}
 .cell.empty{border-left-color:transparent;background:transparent;color:var(--mute);min-height:42px;padding-top:12px}
+.agv{display:block;width:100%;text-align:left;border:0;border-left:4px solid var(--c);background:color-mix(in srgb,var(--c) 13%,var(--panel));color:var(--ink);border-radius:8px;padding:4px 7px;font:inherit;cursor:pointer;overflow:hidden}
+.agv+.agv,.cell+.agv{margin-top:3px}
+.agv:hover{background:color-mix(in srgb,var(--c) 22%,var(--panel))}
+.agv b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agv small{display:block;color:var(--mute);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agcell{display:flex;flex-direction:column;flex:1;min-width:0}
+.wk-we{padding:8px 12px 12px;font-size:12.5px;color:var(--mute)}
+.wk-we b{color:var(--ink)}
 .wk-days{display:none;gap:6px;padding:0 16px 10px;overflow-x:auto}
 .wk-days button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:20px;padding:5px 12px;font-weight:600;font-size:13px;white-space:nowrap}
 .wk-days button[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
@@ -710,7 +718,8 @@ var ACTS={
   depList:function(){inFrame("depannages",'nav.tabs button[data-view="list"]',function(d){d.querySelector('nav.tabs button[data-view="list"]').click();var f=d.querySelector('[data-f="open"],[data-filter="open"]');if(f)f.click()})},
   problemes:function(){var ids=Object.keys(C).filter(function(id){var c=C[id];return c&&!c.archive&&(c.forageStatut==="probleme"||c.raccStatut==="probleme")});if(ids.length===1)openFiche(ids[0]);else planView("chantiers")},
   impayes:function(){var ids=Object.keys(C).filter(function(id){var c=C[id];return c&&!c.archive&&c.factStatut==="impaye"});if(ids.length===1)openFiche(ids[0]);else planView("facturation")},
-  chantiers:function(){planView("chantiers")}
+  chantiers:function(){planView("chantiers")},
+  agenda:function(){planView("agenda")}
 };
 function planView(v){inFrame("planning",'.navitem[data-view="'+v+'"]',function(d){var b=d.querySelector('.navitem[data-view="'+v+'"]');if(b)b.click()})}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-act]");if(b&&ACTS[b.dataset.act])ACTS[b.dataset.act]()});
@@ -747,7 +756,7 @@ function renderAP(){
 function renderBrief(){
   var t=new Date(),wd=t.getDay();if(wd===0||wd===6){$("#brief").innerHTML="";return}
   var wid=weekId(mondayOf(0)),di=wd-1,busy=0,off=0,free=0;
-  TEAMS.forEach(function(tm){var c=P[wid+"-"+tm[0]+"-"+di]||{};if(c.chantierId==="_conge"||c.chantierId==="_repli")off++;else if(c.chantierId||c.chantierId2||c.chantierId3)busy++;else free++});
+  TEAMS.forEach(function(tm){var c=P[wid+"-"+tm[0]+"-"+di]||{};if(c.chantierId==="_conge"||c.chantierId==="_repli")off++;else if(c.chantierId||c.chantierId2||c.chantierId3)busy++;else{var ac=agCalOfTeam(tm[0]);if(ac&&agEvOn(ac[0],iso(t)).length)busy++;else free++}});
   var urg=DEP.filter(function(i){return i.urgence==="urgente"}).length,today=iso(t),dj=DEP.filter(function(i){return i.date===today}).length;
   var h='<button type="button" data-act="planning" title="Ouvrir le planning">Aujourd\'hui : <b>'+busy+'</b> équipe'+(busy>1?"s":"")+' sur chantier</button>';
   if(free)h+='<button type="button" data-act="planning" title="Ouvrir le planning"><b>'+free+'</b> sans affectation</button>';
@@ -769,22 +778,56 @@ function cellHtml(id,full){
   if(note)return'<div class="cell off" style="--c:'+col+'"><small>'+esc(note)+'</small></div>';
   return'<div class="cell empty">—</div>';
 }
+/* ----- Agenda (synchronisé depuis le Mac) dans le planning des équipes ----- */
+var AGD={};
+var AG_ROWS=[["stenuick","Stenuick","#f4511e","b"],["massenza","Massenza","#9aa3a8","a"],["603-bleu","603 bleu","#2f7bf6","c"],["raccordement-treg","Racc. Tréglamus","#9b87f5","r1"],["raccordement-ren","Racc. Rennes","#f2b705","r2"],
+  ["tregla-2","Tregla 2","#f59331",""],["milo","Milo","#3d8e9e",""],["manu","Manu","#f0338a",""],["delson","Delson","#5fc23c",""],["sous-traitant","Sous-traitant","#7a9e2e",""],["materiel","Matériel","#7a2468",""],["a-planifier","À planifier","#1f1f9c",""],["divers","Divers","#7d8b92",""]];
+function agCalOfTeam(t){for(var i=0;i<AG_ROWS.length;i++){if(AG_ROWS[i][3]===t)return AG_ROWS[i]}return null}
+function agEvOn(cal,day){
+  return Object.keys(AGD).map(function(k){return AGD[k]}).filter(function(e){
+    if(!e||!e.date||e.title==null||e.cal!==cal||e.cal==="fred")return false;
+    var end=(e.dateEnd&&e.dateEnd>e.date)?e.dateEnd:e.date;return e.date<=day&&day<=end;
+  }).sort(function(a,b){var x=(a.allDay?"":a.start||""),y=(b.allDay?"":b.start||"");return x<y?-1:x>y?1:String(a.title).localeCompare(String(b.title))});
+}
+function agEvHtml(cal,day,col){
+  return agEvOn(cal,day).map(function(e){
+    var multi=e.dateEnd&&e.dateEnd>e.date,h=(e.allDay||multi||!e.start)?"":e.start+(e.end?"–"+e.end:""),sub=[h,e.lieu].filter(Boolean).join(" · ");
+    return'<button type="button" class="agv" style="--c:'+col+'" data-act="agenda" title="'+esc(e.title+(sub?" — "+sub:"")+(e.notes?"\n"+e.notes:""))+'"><b>'+esc(e.title)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':"")+'</button>';
+  }).join("");
+}
+/* Case d'une équipe : affectation du planning + événements de son calendrier */
+function teamCellHtml(wid,t,i,day){
+  var base=cellHtml(wid+"-"+t[0]+"-"+i),cal=agCalOfTeam(t[0]),ev=cal?agEvHtml(cal[0],day,t[2]):"";
+  if(!ev)return base;
+  return(base.indexOf('class="cell empty"')>=0?"":base)+ev;
+}
+/* Calendriers sans équipe attitrée, ou inconnus, ayant au moins un événement dans la semaine */
+function agExtraRows(days){
+  var rows=AG_ROWS.filter(function(r){return!r[3]}).map(function(r){return r.slice()}),known={};AG_ROWS.forEach(function(r){known[r[0]]=1});
+  Object.keys(AGD).forEach(function(k){var e=AGD[k];if(e&&e.cal&&e.cal!=="fred"&&!known[e.cal]){known[e.cal]=1;rows.push([e.cal,e.calLabel||e.cal,"#7d8b92",""])}});
+  return rows.filter(function(r){return days.some(function(d){return agEvOn(r[0],d).length})});
+}
 function renderWeek(){
   try{renderAP();renderBrief()}catch(e){console.error(e)}
   var mon=mondayOf(wkOff),wid=weekId(mon),tIso=iso(new Date()),fri=new Date(mon);fri.setDate(mon.getDate()+4);
   var dates=DAYS.map(function(_,i){var d=new Date(mon);d.setDate(mon.getDate()+i);return d});
-  var todayIdx=dates.map(iso).indexOf(tIso);
+  var isoDays=dates.map(iso),todayIdx=isoDays.indexOf(tIso);
   var wn=new Date();var we=wn.getDay()===0||wn.getDay()===6;
   $("#wk-label").textContent="Semaine "+isoWeek(mon)+" · "+mon.getDate()+(mon.getMonth()!==fri.getMonth()?" "+mon.toLocaleDateString("fr-FR",{month:"short"}):"")+"–"+fri.getDate()+" "+fri.toLocaleDateString("fr-FR",{month:"short"})+(wkOff===0?(we?" (semaine prochaine)":" (cette semaine)"):"");
   var h='<table class="wk"><thead><tr><th>Équipe</th>'+dates.map(function(d,i){return'<th'+(i===todayIdx?' class="today"':"")+'>'+DAYS[i]+" "+d.getDate()+wxHtml(d)+'</th>'}).join("")+'</tr></thead><tbody>';
   TEAMS.forEach(function(t){
     if(t[0]==="r1")h+='<tr class="sep"><td colspan="6">Raccordement</td></tr>';
-    h+='<tr><td><div class="team"><span class="dot" style="background:'+t[2]+'"></span>'+t[1]+'</div></td>'+DAYS.map(function(_,i){return'<td'+(i===todayIdx?' class="today"':"")+'>'+cellHtml(wid+"-"+t[0]+"-"+i)+'</td>'}).join("")+'</tr>';
+    h+='<tr><td><div class="team"><span class="dot" style="background:'+t[2]+'"></span>'+t[1]+'</div></td>'+DAYS.map(function(_,i){return'<td'+(i===todayIdx?' class="today"':"")+'>'+teamCellHtml(wid,t,i,isoDays[i])+'</td>'}).join("")+'</tr>';
   });
-  $("#wk-table").innerHTML=h+'</tbody></table>';
+  var extra=agExtraRows(isoDays);
+  if(extra.length){h+='<tr class="sep"><td colspan="6">Agenda</td></tr>';extra.forEach(function(r){h+='<tr><td><div class="team"><span class="dot" style="background:'+r[2]+'"></span>'+esc(r[1])+'</div></td>'+DAYS.map(function(_,i){return'<td'+(i===todayIdx?' class="today"':"")+'>'+(agEvHtml(r[0],isoDays[i],r[2])||'<div class="cell empty">—</div>')+'</td>'}).join("")+'</tr>'})}
+  var sat=new Date(mon);sat.setDate(mon.getDate()+5);var sun=new Date(mon);sun.setDate(mon.getDate()+6);
+  var we=[];[sat,sun].forEach(function(d,k){AG_ROWS.concat(agExtraRows([iso(d)]).filter(function(r){return!AG_ROWS.some(function(x){return x[0]===r[0]})})).forEach(function(r){agEvOn(r[0],iso(d)).forEach(function(e){we.push((k?"dim. ":"sam. ")+d.getDate()+" : <b>"+esc(e.title)+"</b> ("+esc(r[1])+")")})})});
+  $("#wk-table").innerHTML=h+'</tbody></table>'+(we.length?'<div class="wk-we">Week-end — '+we.join(" · ")+'</div>':"");
   if(selDay==null||selDay>4)selDay=todayIdx>=0?todayIdx:0;
   $("#wk-days").innerHTML=dates.map(function(d,i){return'<button type="button" data-day="'+i+'" aria-pressed="'+(i===selDay)+'">'+(i===todayIdx?"Auj. ":DAYS[i]+" ")+d.getDate()+wxHtml(d,1)+'</button>'}).join("");
-  var l="";TEAMS.forEach(function(t){if(t[0]==="r1")l+='<div class="sep">Raccordement</div>';l+='<div class="row"><div class="team"><span class="dot" style="background:'+t[2]+'"></span>'+t[1]+'</div>'+cellHtml(wid+"-"+t[0]+"-"+selDay)+'</div>'});
+  var l="";TEAMS.forEach(function(t){if(t[0]==="r1")l+='<div class="sep">Raccordement</div>';l+='<div class="row"><div class="team"><span class="dot" style="background:'+t[2]+'"></span>'+t[1]+'</div><div class="agcell">'+teamCellHtml(wid,t,selDay,isoDays[selDay])+'</div></div>'});
+  var exD=agExtraRows([isoDays[selDay]]);if(exD.length){l+='<div class="sep">Agenda</div>';exD.forEach(function(r){l+='<div class="row"><div class="team"><span class="dot" style="background:'+r[2]+'"></span>'+esc(r[1])+'</div><div class="agcell">'+agEvHtml(r[0],isoDays[selDay],r[2])+'</div></div>'})}
   $("#wk-list").innerHTML=l;
 }
 $("#wk-prev").onclick=function(){wkOff--;selDay=0;renderWeek()};
@@ -1306,6 +1349,7 @@ function start(role){
 
   // Planning des équipes
   db.collection("planning").onSnapshot(function(s){P={};s.docs.forEach(function(x){P[x.id]=x.data()});renderWeek()},function(){});
+  db.collection("agenda").onSnapshot(function(s){AGD={};s.docs.forEach(function(x){AGD[x.id]=x.data()});renderWeek()},function(){});
 
   // Parc
   db.doc("parc/etat").onSnapshot(function(s){
